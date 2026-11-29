@@ -40,16 +40,19 @@ class InfoActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        LinkReceiverService.ensureVlcDefault(this)
         // Default is ON. Launching the app also restores the receiver if Android
         // previously terminated its process. A manual OFF selection is respected.
         LinkReceiverService.startIfEnabled(this)
 
         val pendingUrl = prefs.getString("pending_received_url", null)
         if (!pendingUrl.isNullOrBlank()) {
-            prefs.edit().remove("pending_received_url").commit()
+            val ref = prefs.getString("pending_received_referer",null)
+            prefs.edit().remove("pending_received_url").remove("pending_received_referer").commit()
             startActivity(Intent(this, RouterActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
                 data = Uri.parse(pendingUrl)
+                putExtra("link_referer",ref)
             })
             finish()
             return
@@ -371,6 +374,7 @@ class InfoActivity : Activity() {
         startActivity(Intent(this, RouterActivity::class.java).apply {
             action = Intent.ACTION_VIEW
             data = Uri.parse(url)
+            putExtra("link_referer",prefs.getString("last_received_referer",null))
         })
     }
 
@@ -397,7 +401,7 @@ class InfoActivity : Activity() {
             .show()
     }
 
-    private fun defaultPlayerLabel(): String = when (prefs.getString("open_mode", "ask")) {
+    private fun defaultPlayerLabel(): String = when (prefs.getString("open_mode", "vlc")) {
         "vlc" -> "Always VLC"
         "browser" -> "Always browser"
         "auto" -> "Auto-detect"

@@ -32,8 +32,8 @@ android {
         applicationId = "com.playcube.urlrouter"
         minSdk = 26
         targetSdk = 28 // Keeps generic web-link chooser behavior on Android TV; not for Play Store release.
-        versionCode = 10
-        versionName = "1.5.1"
+        versionCode = 11
+        versionName = "2.0.0"
     }
 
     compileOptions {

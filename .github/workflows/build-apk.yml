@@ -3,7 +3,9 @@ name: Build TV and Samsung APKs
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches: [main, master, "feature/**"]
+  pull_request:
+    branches: [main]
 
 jobs:
   build:
