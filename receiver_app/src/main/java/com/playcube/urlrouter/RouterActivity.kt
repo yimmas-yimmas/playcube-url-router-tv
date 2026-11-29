@@ -17,6 +17,7 @@ import android.view.ViewGroup
 
 class RouterActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("router_settings", MODE_PRIVATE) }
+    private var playbackUri: Uri? = null
 
     private data class Player(val id: String, val label: String, val packageName: String)
     private data class AppChoice(val target: String, val label: String, val packageName: String)
@@ -33,10 +34,13 @@ class RouterActivity : Activity() {
         // Clear a pending link when the matching URL actually reaches RouterActivity.
         // This avoids replaying links that launched successfully in the background.
         val savedUrl = prefs.getString("pending_received_url", null)
+        val referer = intent.getStringExtra("link_referer") ?: if (savedUrl == uri.toString()) prefs.getString("pending_received_referer", null) else null
         if (savedUrl == uri.toString()) {
-            prefs.edit().remove("pending_received_url").commit()
+            prefs.edit().remove("pending_received_url").remove("pending_received_referer").commit()
         }
+        if (TorrentBridge.isTorrentLink(uri.toString())) { prepareTorrent(uri.toString()); return }
         if (uri.scheme?.lowercase() !in listOf("http", "https")) { finish(); return }
+        if (!referer.isNullOrBlank()) playbackUri = HlsProxyServer.playback(uri.toString(),referer)
         when (prefs.getString("open_mode", "ask")) {
             "ask" -> showAppDialog(uri)
             "preferred" -> {
@@ -48,6 +52,52 @@ class RouterActivity : Activity() {
             }
             "browser" -> launchBrowser(uri)
             else -> openAutomatically(uri)
+        }
+    }
+
+    private fun prepareTorrent(link: String) {
+        val spinner = android.widget.ProgressBar(this).apply { isIndeterminate = true }
+        val loading = AlertDialog.Builder(this).setTitle("Preparing torrent on tvBOX")
+            .setMessage("Getting torrent metadata and video files…")
+            .setView(spinner)
+            .setNegativeButton("Cancel") { _, _ -> finish() }.create()
+        loading.show()
+        Thread {
+            try {
+                val prepared = TorrentBridge.prepare(this, link)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    loading.dismiss()
+                    val items = prepared.videos
+                    if (items.size == 1) playTorrentVideo(prepared, items.first())
+                    else AlertDialog.Builder(this).setTitle("Choose torrent video")
+                        .setItems(items.map { it.path.substringAfterLast('/') }.toTypedArray()) { _, i ->
+                            playTorrentVideo(prepared,items[i])
+                        }.setNegativeButton("Cancel") { _,_ -> finish() }
+                        .setOnCancelListener { finish() }.show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    loading.dismiss()
+                    AlertDialog.Builder(this).setTitle("Torrent unavailable")
+                        .setMessage(e.message ?: "TorrentServer unavailable.")
+                        .setPositiveButton("OK") { _,_ -> finish() }.show()
+                }
+            }
+        }.start()
+    }
+
+    private fun playTorrentVideo(prepared: TorrentBridge.Prepared, file: TorrentBridge.Video) {
+        playbackUri = null
+        val stream = TorrentBridge.playUrl(prepared,file)
+        when (prefs.getString("open_mode","ask")) {
+            "vlc" -> if (launchPlayer("vlc", stream)) finish() else showAppDialog(stream)
+            "preferred" -> {
+                val p = prefs.getString("preferred_app",null)
+                if (p == null || !openAppChoice(p,stream)) showAppDialog(stream) else finish()
+            }
+            else -> showAppDialog(stream)
         }
     }
 
@@ -235,6 +285,7 @@ class RouterActivity : Activity() {
     }
 
     private fun launchPlayer(id: String, uri: Uri): Boolean {
+        val actual = playbackUri ?: uri
         val path = uri.path?.lowercase().orEmpty()
         val mime = if (path.endsWith(".m3u8") || path.endsWith("master.txt")) {
             "application/vnd.apple.mpegurl"
@@ -249,7 +300,7 @@ class RouterActivity : Activity() {
                 "just" -> setClassName("pl.waskysoft.player", "com.brouken.player.PlayerActivity")
                 else -> setPackage(id)
             }
-            setDataAndType(uri, mime)
+            setDataAndType(actual, mime)
         }
         return try {
             startActivity(playerIntent)

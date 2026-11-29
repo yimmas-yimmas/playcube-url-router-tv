@@ -34,12 +34,14 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
     private var pendingShare: String? = null
+    private var pendingReferer: String? = null
     private var sending = false
     private val selectableItems = mutableListOf<View>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        pendingShare = extractSharedUrl(intent)
+        pendingShare = intent.getStringExtra("link_url") ?: extractSharedUrl(intent)
+        pendingReferer = intent.getStringExtra("link_referer")
         drawScreen()
         if (pendingShare != null) {
             if (isPaired()) send(pendingShare!!, true)
@@ -50,7 +52,8 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        pendingShare = extractSharedUrl(intent)
+        pendingShare = intent.getStringExtra("link_url") ?: extractSharedUrl(intent)
+        pendingReferer = intent.getStringExtra("link_referer")
         if (pendingShare != null) {
             if (isPaired()) send(pendingShare!!, true)
             else { status.text = "Pair once to send this shared link automatically."; scanQr() }
@@ -60,7 +63,7 @@ class MainActivity : Activity() {
     private fun extractSharedUrl(intent: Intent?): String? {
         if (intent?.action != Intent.ACTION_SEND) return null
         val raw = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-        return Regex("https?://[^\\s<>\\\"']+", RegexOption.IGNORE_CASE).find(raw)?.value?.trimEnd('.', ',', ')')
+        return Regex("(?:https?://|magnet:\\?)[^\\s<>\\\"']+", RegexOption.IGNORE_CASE).find(raw)?.value?.trimEnd('.', ',', ')')
     }
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
@@ -154,7 +157,11 @@ class MainActivity : Activity() {
             addSpace(18)
         }
         content.addView(text("QUICK ACTIONS", 13f, muted, true)); addSpace(12)
-        card("Send URL", "Paste or type a web or video link", "↗") { manualSend() }
+        card("Discover Video", "Browse, tap Play and discover media URL", "▶") {
+            startActivity(Intent(this, DiscoveryBrowserActivity::class.java))
+        }
+        card("Referer Manager", "Auto-matching, saved Referers and pairs", "◎") { refererSettings() }
+        card("Send URL", "Paste a video URL or magnet link", "↗") { manualSend() }
         card("From clipboard", "Send a copied URL instantly", "▤") { clipboardSend() }
         card("Recent links", "Re-send previously shared links", "◷") { showRecent() }
         card("Pairing settings", "Scan QR or forget this TV", "⚙") { pairingSettings() }
@@ -206,7 +213,7 @@ class MainActivity : Activity() {
     private fun clipboardSend() {
         val clip = (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
         val raw = clip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
-        val url = Regex("https?://[^\\s<>\\\"']+", RegexOption.IGNORE_CASE).find(raw)?.value
+        val url = Regex("(?:https?://|magnet:\\?)[^\\s<>\\\"']+", RegexOption.IGNORE_CASE).find(raw)?.value
         if (url == null) status.text = "No web URL found in clipboard." else send(url, false)
     }
     private fun pairingSettings() {
@@ -235,8 +242,9 @@ class MainActivity : Activity() {
     }
     private fun send(link: String, fromShare: Boolean) {
         val parsed = try { Uri.parse(link) } catch (_: Exception) { null }
-        if (parsed?.scheme !in listOf("http", "https") || parsed?.host.isNullOrBlank()) {
-            status.text = "Invalid URL. Only http/https links are supported."; return
+        val isMagnet = link.startsWith("magnet:?xt=urn:btih:", ignoreCase = true)
+        if (!isMagnet && (parsed?.scheme !in listOf("http", "https") || parsed?.host.isNullOrBlank())) {
+            status.text = "Invalid URL. Enter http(s) or magnet link."; return
         }
         if (!isPaired()) { pendingShare = link; status.text = "Pair with tvBOX first."; scanQr(); return }
         if (sending) return
@@ -251,7 +259,11 @@ class MainActivity : Activity() {
                 connection.connectTimeout = 5000; connection.readTimeout = 5000
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-                val data = "token=${URLEncoder.encode(token, "UTF-8")}&url=${URLEncoder.encode(link, "UTF-8")}".toByteArray(Charsets.UTF_8)
+                val foundReferer = if (!isMagnet && RefererManager.looksLikePlaylist(link)) {
+                    RefererManager.resolve(this, link, pendingReferer)
+                } else pendingReferer
+                val data = ("token=${URLEncoder.encode(token, "UTF-8")}&url=${URLEncoder.encode(link, "UTF-8")}" +
+                    "&referer=${URLEncoder.encode(foundReferer.orEmpty(), "UTF-8")}").toByteArray(Charsets.UTF_8)
                 connection.outputStream.use { it.write(data) }
                 val code = connection.responseCode
                 connection.disconnect()
@@ -260,7 +272,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 sending = false
                 if (result) {
-                    saveHistory(link); pendingShare = null
+                    saveHistory(link); pendingShare = null; pendingReferer = null
                     if (fromShare) { Toast.makeText(this, "Sent to tvBOX", Toast.LENGTH_SHORT).show(); finish() }
                     else status.text = "✓ Sent to tvBOX"
                 } else {
@@ -272,6 +284,62 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+    private fun refererSettings() {
+        val options = arrayOf(
+            "Toggle Auto-detect (now " + RefererManager.auto(this) + ")",
+            "Toggle Remember successful pair (" + RefererManager.remember(this) + ")",
+            "Toggle AdBlock (" + RefererManager.adblock(this) + ")",
+            "Add Referer URL", "Saved Referers", "Learned CDN–Referer pairs", "Clear learned pairs"
+        )
+        AlertDialog.Builder(this).setTitle("Referer Manager").setItems(options) { _, selection ->
+            val config = RefererManager.settings(this)
+            when (selection) {
+                0 -> config.edit().putBoolean("auto", !RefererManager.auto(this)).apply()
+                1 -> config.edit().putBoolean("remember", !RefererManager.remember(this)).apply()
+                2 -> config.edit().putBoolean("adblock", !RefererManager.adblock(this)).apply()
+                3 -> {
+                    val edit = EditText(this).apply {
+                        hint = "https://example.com/"
+                        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+                    }
+                    AlertDialog.Builder(this).setTitle("Add Referer").setView(edit)
+                        .setPositiveButton("Save") { _, _ ->
+                            val value = edit.text.toString().trim()
+                            val parsed = Uri.parse(value)
+                            if (parsed.scheme in listOf("http","https") && !parsed.host.isNullOrBlank()) {
+                                RefererManager.saveList(this, RefererManager.saved(this) + value)
+                                Toast.makeText(this, "Referer saved", Toast.LENGTH_SHORT).show()
+                            }
+                        }.setNegativeButton("Cancel", null).show()
+                    return@setItems
+                }
+                4 -> {
+                    val saved = RefererManager.saved(this)
+                    AlertDialog.Builder(this).setTitle("Tap to remove Referer")
+                        .setItems(saved.toTypedArray()) { _, i ->
+                            RefererManager.saveList(this, saved.filterIndexed { j,_ -> i != j })
+                        }.setNegativeButton("Close",null).show()
+                    return@setItems
+                }
+                5 -> {
+                    val pairs = RefererManager.learned(this)
+                    val keys = pairs.keys().asSequence().toList()
+                    val lines = keys.map { it + "  →  " + pairs.optString(it) }
+                    AlertDialog.Builder(this).setTitle("Learned pairs")
+                        .setItems(lines.toTypedArray()) { _, _ -> }
+                        .setPositiveButton("Close",null).show()
+                    return@setItems
+                }
+                6 -> {
+                    AlertDialog.Builder(this).setMessage("Delete all learned CDN–Referer pairs?")
+                        .setNegativeButton("Cancel",null)
+                        .setPositiveButton("Delete") { _,_ -> RefererManager.forgetPairs(this) }.show()
+                    return@setItems
+                }
+            }
+            refererSettings()
+        }.setNegativeButton("Close",null).show()
     }
     override fun onDestroy() { worker.shutdown(); super.onDestroy() }
 }
