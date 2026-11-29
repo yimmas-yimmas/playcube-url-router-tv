@@ -40,7 +40,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        pendingShare = intent.getStringExtra("link_url") ?: extractSharedUrl(intent)
+        pendingShare = intent.getStringExtra("link_url") ?: extractSharedUrl(intent) ?: extractSharedTorrent(intent)
         pendingReferer = intent.getStringExtra("link_referer")
         drawScreen()
         if (pendingShare != null) {
@@ -52,7 +52,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        pendingShare = intent.getStringExtra("link_url") ?: extractSharedUrl(intent)
+        pendingShare = intent.getStringExtra("link_url") ?: extractSharedUrl(intent) ?: extractSharedTorrent(intent)
         pendingReferer = intent.getStringExtra("link_referer")
         if (pendingShare != null) {
             if (isPaired()) send(pendingShare!!, true)
@@ -162,6 +162,7 @@ class MainActivity : Activity() {
         }
         card("Referer Manager", "Auto-matching, saved Referers and pairs", "◎") { refererSettings() }
         card("Send URL", "Paste a video URL or magnet link", "↗") { manualSend() }
+        card("Send .torrent file", "Pick a torrent file from Samsung storage", "▣") { selectTorrentFile() }
         card("From clipboard", "Send a copied URL instantly", "▤") { clipboardSend() }
         card("Recent links", "Re-send previously shared links", "◷") { showRecent() }
         card("Pairing settings", "Scan QR or forget this TV", "⚙") { pairingSettings() }
@@ -179,6 +180,45 @@ class MainActivity : Activity() {
         }
         scroller.post {
             if (!isFinishing && pendingShare == null) selectableItems.firstOrNull()?.requestFocus()
+        }
+    }
+    private fun extractSharedTorrent(incoming: Intent?): String? {
+        if (incoming?.action != Intent.ACTION_SEND) return null
+        @Suppress("DEPRECATION")
+        val uri = incoming.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return null
+        return torrentFileToMagnet(uri)
+    }
+    private fun torrentFileToMagnet(uri: Uri): String? {
+        return try {
+            val bytes = java.io.ByteArrayOutputStream()
+            contentResolver.openInputStream(uri)?.use { stream ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val n = stream.read(buffer)
+                    if (n < 0) break
+                    if (bytes.size() + n > 2_000_000) throw IllegalArgumentException(".torrent file exceeds 2 MB.")
+                    bytes.write(buffer,0,n)
+                }
+            } ?: throw IllegalArgumentException("Cannot open torrent file")
+            TorrentMeta.toMagnet(bytes.toByteArray())
+        } catch (e: Exception) {
+            Toast.makeText(this, "Torrent file error: " + e.message, Toast.LENGTH_LONG).show()
+            null
+        }
+    }
+    private fun selectTorrentFile() {
+        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivityForResult(picker, 810)
+    }
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if (requestCode == 810 && resultCode == RESULT_OK) {
+            val magnet = data?.data?.let { torrentFileToMagnet(it) }
+            if (magnet != null) send(magnet, false)
         }
     }
     private fun isPaired() = !prefs.getString("host", null).isNullOrBlank() && !prefs.getString("token", null).isNullOrBlank()

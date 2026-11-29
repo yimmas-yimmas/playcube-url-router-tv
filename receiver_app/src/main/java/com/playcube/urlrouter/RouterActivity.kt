@@ -41,7 +41,7 @@ class RouterActivity : Activity() {
         if (TorrentBridge.isTorrentLink(uri.toString())) { prepareTorrent(uri.toString()); return }
         if (uri.scheme?.lowercase() !in listOf("http", "https")) { finish(); return }
         if (!referer.isNullOrBlank()) playbackUri = HlsProxyServer.playback(uri.toString(),referer)
-        when (prefs.getString("open_mode", "ask")) {
+        when (prefs.getString("open_mode", "vlc")) {
             "ask" -> showAppDialog(uri)
             "preferred" -> {
                 val preferred = prefs.getString("preferred_app", null)
@@ -91,7 +91,7 @@ class RouterActivity : Activity() {
     private fun playTorrentVideo(prepared: TorrentBridge.Prepared, file: TorrentBridge.Video) {
         playbackUri = null
         val stream = TorrentBridge.playUrl(prepared,file)
-        when (prefs.getString("open_mode","ask")) {
+        when (prefs.getString("open_mode","vlc")) {
             "vlc" -> if (launchPlayer("vlc", stream)) finish() else showAppDialog(stream)
             "preferred" -> {
                 val p = prefs.getString("preferred_app",null)

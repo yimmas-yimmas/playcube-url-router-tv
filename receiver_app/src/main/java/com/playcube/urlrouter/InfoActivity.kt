@@ -397,7 +397,7 @@ class InfoActivity : Activity() {
             .show()
     }
 
-    private fun defaultPlayerLabel(): String = when (prefs.getString("open_mode", "ask")) {
+    private fun defaultPlayerLabel(): String = when (prefs.getString("open_mode", "vlc")) {
         "vlc" -> "Always VLC"
         "browser" -> "Always browser"
         "auto" -> "Auto-detect"

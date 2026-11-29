@@ -118,7 +118,7 @@ class DiscoveryBrowserActivity : Activity() {
                     runOnUiThread { rememberCandidate(target, referer) }
                     return null // Let WebView make its original media request.
                 }
-                if (adSwitch.isChecked && AdDomains.blocked(this@DiscoveryBrowserActivity, target)) {
+                if (RefererManager.adblock(this@DiscoveryBrowserActivity) && AdDomains.blocked(this@DiscoveryBrowserActivity, target)) {
                     return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 }
                 return null
@@ -207,7 +207,14 @@ object AdDomains {
         val u = try { android.net.Uri.parse(url) } catch (_: Exception) { return false }
         val host = u.host?.lowercase() ?: return false
         if (RefererManager.looksLikePlaylist(url)) return false
-        return domains.any { host == it || host.endsWith("." + it) }
+        val active = domains
+        var check = host
+        while (true) {
+            if (active.contains(check)) return true
+            val dot = check.indexOf('.')
+            if (dot < 0) return false
+            check = check.substring(dot + 1)
+        }
     }
 
     fun refreshIfNeeded(context: android.content.Context) {
