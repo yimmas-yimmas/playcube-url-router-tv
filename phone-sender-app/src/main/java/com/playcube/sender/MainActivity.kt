@@ -43,6 +43,7 @@ class MainActivity : Activity() {
         pendingShare = intent.getStringExtra("link_url") ?: extractSharedUrl(intent) ?: extractSharedTorrent(intent)
         pendingReferer = intent.getStringExtra("link_referer")
         drawScreen()
+        if (openSharedPageForDiscovery(intent)) { finish(); return }
         if (pendingShare != null) {
             if (isPaired()) send(pendingShare!!, true)
             else { status.text = "Pair once to send this shared link automatically."; scanQr() }
@@ -54,10 +55,23 @@ class MainActivity : Activity() {
         setIntent(intent)
         pendingShare = intent.getStringExtra("link_url") ?: extractSharedUrl(intent) ?: extractSharedTorrent(intent)
         pendingReferer = intent.getStringExtra("link_referer")
+        if (openSharedPageForDiscovery(intent)) return
         if (pendingShare != null) {
             if (isPaired()) send(pendingShare!!, true)
             else { status.text = "Pair once to send this shared link automatically."; scanQr() }
         }
+    }
+
+    private fun openSharedPageForDiscovery(source: Intent?): Boolean {
+        if (source?.action != Intent.ACTION_SEND || source.getStringExtra("link_url") != null) return false
+        val link = pendingShare ?: return false
+        if (!link.startsWith("https://",true) && !link.startsWith("http://",true)) return false
+        val path = Uri.parse(link).path.orEmpty().lowercase()
+        if (RefererManager.looksLikePlaylist(link) || path.endsWith(".mp4") ||
+            path.endsWith(".mkv") || path.endsWith(".webm") || path.endsWith(".torrent")) return false
+        pendingShare = null
+        startActivity(Intent(this,DiscoveryBrowserActivity::class.java).putExtra("page_url",link))
+        return true
     }
 
     private fun extractSharedUrl(intent: Intent?): String? {

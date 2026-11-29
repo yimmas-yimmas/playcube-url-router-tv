@@ -46,10 +46,12 @@ class InfoActivity : Activity() {
 
         val pendingUrl = prefs.getString("pending_received_url", null)
         if (!pendingUrl.isNullOrBlank()) {
-            prefs.edit().remove("pending_received_url").commit()
+            val ref = prefs.getString("pending_received_referer",null)
+            prefs.edit().remove("pending_received_url").remove("pending_received_referer").commit()
             startActivity(Intent(this, RouterActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
                 data = Uri.parse(pendingUrl)
+                putExtra("link_referer",ref)
             })
             finish()
             return
@@ -371,6 +373,7 @@ class InfoActivity : Activity() {
         startActivity(Intent(this, RouterActivity::class.java).apply {
             action = Intent.ACTION_VIEW
             data = Uri.parse(url)
+            putExtra("link_referer",prefs.getString("last_received_referer",null))
         })
     }
 

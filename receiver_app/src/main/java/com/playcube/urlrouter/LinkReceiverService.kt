@@ -154,7 +154,8 @@ class LinkReceiverService : Service() {
                     // it, launching InfoActivity from the home screen consumes this URL.
                     getSharedPreferences("router_settings", MODE_PRIVATE).edit()
                         .putString("pending_received_url", url).putString("last_received_url", url)
-                        .putString("pending_received_referer", referer).commit()
+                        .putString("pending_received_referer", referer)
+                        .putString("last_received_referer",referer).commit()
                     val overlayAllowed = Settings.canDrawOverlays(this)
                     Log.i("tvBOXReceiver", "Received URL; overlayAllowed=$overlayAllowed; requesting RouterActivity launch")
                     try {

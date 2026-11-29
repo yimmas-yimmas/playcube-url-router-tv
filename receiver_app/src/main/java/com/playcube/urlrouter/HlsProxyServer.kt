@@ -124,6 +124,7 @@ object HlsProxyServer {
                     val type = source.contentType.orEmpty()
                     val path = URL(upstream).path.lowercase()
                     val playlist = path.endsWith(".m3u8") || path.endsWith("master.txt") ||
+                        (path.contains("/hls/") && path.endsWith(".txt")) ||
                         type.contains("mpegurl",true) || type.contains("vnd.apple.mpegurl",true)
                     if (playlist && code == 200 && method == "GET") {
                         val content = source.inputStream.use { readLimited(it, 3_000_000) }

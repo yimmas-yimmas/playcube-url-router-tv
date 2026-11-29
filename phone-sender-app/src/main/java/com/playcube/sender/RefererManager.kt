@@ -19,6 +19,18 @@ object RefererManager {
     fun remember(context: Context) = settings(context).getBoolean("remember", true)
     fun adblock(context: Context) = settings(context).getBoolean("adblock", true)
 
+    fun adblockFor(context: Context, page: String): Boolean {
+        if (!adblock(context)) return false
+        val host = try { Uri.parse(page).host?.lowercase() } catch (_: Exception) { null }
+        return host == null || !(settings(context).getStringSet("allow_ads", emptySet()) ?: emptySet()).contains(host)
+    }
+    fun setAdblockFor(context: Context, page: String, block: Boolean) {
+        val host = try { Uri.parse(page).host?.lowercase() } catch (_: Exception) { null } ?: return
+        val set = (settings(context).getStringSet("allow_ads", emptySet()) ?: emptySet()).toMutableSet()
+        if (block) set.remove(host) else set.add(host)
+        settings(context).edit().putStringSet("allow_ads",set).apply()
+    }
+
     fun saved(context: Context): List<String> {
         val raw = settings(context).getString("referers", null)
         if (raw == null) return listOf(DEFAULT_REF)

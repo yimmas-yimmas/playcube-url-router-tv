@@ -29,6 +29,7 @@ class DiscoveryBrowserActivity : Activity() {
     private lateinit var adSwitch: CheckBox
     private val found = linkedMapOf<String, String>()
     @Volatile private var pageUrl: String = ""
+    private var updatingAdblockToggle = false
     private val worker = Executors.newSingleThreadExecutor()
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
@@ -67,10 +68,12 @@ class DiscoveryBrowserActivity : Activity() {
         adSwitch = CheckBox(this).apply {
             text = "AdBlock"
             setTextColor(Color.WHITE)
-            isChecked = RefererManager.adblock(this@DiscoveryBrowserActivity)
+            isChecked = RefererManager.adblockFor(this@DiscoveryBrowserActivity, intent.getStringExtra("page_url").orEmpty())
             setOnCheckedChangeListener { _, checked ->
-                RefererManager.settings(this@DiscoveryBrowserActivity).edit().putBoolean("adblock", checked).apply()
-                status.text = if (checked) "AdBlock enabled. Reload page if needed." else "AdBlock disabled for this browser session."
+                if (!updatingAdblockToggle) {
+                    RefererManager.setAdblockFor(this@DiscoveryBrowserActivity, pageUrl, checked)
+                    status.text = if (checked) "AdBlock on for this site. Reload if needed." else "Ads allowed on this site. Reload if needed."
+                }
             }
         }
         controls.addView(adSwitch)
@@ -103,6 +106,9 @@ class DiscoveryBrowserActivity : Activity() {
                 if (!url.isNullOrBlank()) {
                     pageUrl = url
                     urlField.setText(url)
+                    updatingAdblockToggle = true
+                    adSwitch.isChecked = RefererManager.adblockFor(this@DiscoveryBrowserActivity, url)
+                    updatingAdblockToggle = false
                 }
             }
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -118,7 +124,7 @@ class DiscoveryBrowserActivity : Activity() {
                     runOnUiThread { rememberCandidate(target, referer) }
                     return null // Let WebView make its original media request.
                 }
-                if (RefererManager.adblock(this@DiscoveryBrowserActivity) && AdDomains.blocked(this@DiscoveryBrowserActivity, target)) {
+                if (RefererManager.adblockFor(this@DiscoveryBrowserActivity, pageUrl) && AdDomains.blocked(this@DiscoveryBrowserActivity, target)) {
                     return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 }
                 return null
