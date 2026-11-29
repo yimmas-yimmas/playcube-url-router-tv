@@ -30,6 +30,7 @@ class RouterActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        LinkReceiverService.ensureVlcDefault(this)
         val uri = intent?.data ?: run { finish(); return }
         // Clear a pending link when the matching URL actually reaches RouterActivity.
         // This avoids replaying links that launched successfully in the background.

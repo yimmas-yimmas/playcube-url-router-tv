@@ -18,6 +18,16 @@ class LinkReceiverService : Service() {
         const val CHANNEL = "router_receiver"
         const val PREF_ENABLED = "receiver_enabled"
 
+        fun ensureVlcDefault(context: android.content.Context) {
+            val prefs = context.getSharedPreferences("router_settings", MODE_PRIVATE)
+            if (!prefs.getBoolean("v2_vlc_default_done", false)) {
+                val old = prefs.getString("open_mode", null)
+                val update = prefs.edit().putBoolean("v2_vlc_default_done", true)
+                if (old == null || old == "ask") update.putString("open_mode", "vlc")
+                update.apply()
+            }
+        }
+
         fun isEnabled(context: android.content.Context): Boolean =
             context.getSharedPreferences("router_settings", MODE_PRIVATE)
                 .getBoolean(PREF_ENABLED, true) // Default ON, including upgrades

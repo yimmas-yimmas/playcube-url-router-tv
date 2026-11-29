@@ -40,6 +40,7 @@ class InfoActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        LinkReceiverService.ensureVlcDefault(this)
         // Default is ON. Launching the app also restores the receiver if Android
         // previously terminated its process. A manual OFF selection is respected.
         LinkReceiverService.startIfEnabled(this)
